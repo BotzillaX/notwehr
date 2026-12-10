@@ -52,6 +52,7 @@ namespace N = shvi::nativedb::all;
 using Ref = shvi_entity_ref;
 
 // ---------------------------------------------------------------- tuning ([eigene Loesung], tuned from the log)
+constexpr const char* kVersion = "1.0.1";
 constexpr std::uint32_t kScanMs = 250;        // scan gate; wanted reacts within a quarter second
 constexpr float kRadius = 25.0f;              // peds farther away are not part of the fight
 constexpr float kForget = 40.0f;              // attacker this far away: fight over
@@ -337,6 +338,7 @@ void ScriptMain(void*) {
         if (!reported) Log("warte auf native %s", missing), reported = true;
         shvi::wait(2000);
     }
+    Log("geladen v%s", kVersion);
     Log("gestartet (radius %.0f m, nachlauf %u s)", kRadius, kAfterMs / 1000);
 
     std::uint32_t lastScan = 0;

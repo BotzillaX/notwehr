@@ -1,7 +1,7 @@
 # Stand: Notwehr
 
 - **Status:** fertig
-- **Version:** 1.0.0 (git-Tag v1.0.0)
+- **Version:** 1.0.1 (git-Tag v1.0.0)
 - **Letzter Test:** 10.12.2026, 14:2x Uhr. Kevin: „Okay, das funktioniert.“ larp cnf10 (B519DE1A), ScriptHook VI bfb9a3e, Spiel 1.0.2.1. Getestet wurde das noch eingebaute Trainer-Modul (gleiche Logik). Die eigenständige notwehr.asi ist noch nicht einzeln im Spiel getestet.
 
 | Test | Erwartet | Ergebnis |

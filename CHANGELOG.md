@@ -3,8 +3,10 @@
 Format nach Keep a Changelog 1.1.0, Versionen nach SemVer 2.0.0.
 
 ## [Unreleased]
+
+## [1.0.1] - 2026-12-10
 ### Geändert
-- Erste Log-Zeile „notwehr: geladen vX.Y.Z“ (Regel aus REGELN.md, noch nicht gebaut).
+- Erste Log-Zeile „notwehr: geladen v1.0.1“ (Regel aus REGELN.md).
 
 ## [1.0.0] - 2026-12-10
 ### Hinzugefügt
