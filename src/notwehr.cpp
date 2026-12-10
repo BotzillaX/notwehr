@@ -31,6 +31,15 @@
 // and arriving police gave 2 stars. Therefore the cap goes to 0 as soon as the self-defence episode opens.
 // Confirmed in game by Kevin 10.12.2026 ("das funktioniert").
 //
+// v1.1.0 (10.12.2026 evening): ini deckel=0 = protect WITHOUT the cap. Why: SET_MAX_WANTED_LEVEL is one global for
+//   every wanted ped (game exe build 1794606036: 0x14582F080 stores it at 0x14A0206CC/C8; the wanted update
+//   0x1409AF380 clamps EVERY wanted component to it). With the cap at 0 the Polizei-hilft mod cannot give the
+//   attacker stars. With deckel=0 the player is kept clean the way the game's own script does it when an NPC is the
+//   criminal: _CLEAR_PED_LAW_RECORDS_FOR_FACTION(player, "LAW" 0x11CA4541, 0, 1) (gunnut,
+//   Kieron-Austin/GTA6-Decompiled-Scripts @65fc5aa prog16_77edab43.c:6394; 57 uses in 25 game scripts, Chiev
+//   natives.json) + CLEAR_PLAYER_WANTED_LEVEL when a star shows or witnesses are active (ARE_WITNESSES_ACTIVE,
+//   SDK natives_full.hpp:10355). [Vermutung] until tested: that this is as tight as the cap. deckel=1 = as before.
+//
 // Off switch: delete/rename notwehr.asi, or put "enabled=0" into <game>\shvi\notwehr.ini.
 // If something else already holds the cap at 0 (a trainer's "never wanted"), the mod stays out.
 #include <shvi/natives_full.hpp>
@@ -52,7 +61,7 @@ namespace N = shvi::nativedb::all;
 using Ref = shvi_entity_ref;
 
 // ---------------------------------------------------------------- tuning ([eigene Loesung], tuned from the log)
-constexpr const char* kVersion = "1.0.1";
+constexpr const char* kVersion = "1.1.0";
 constexpr std::uint32_t kScanMs = 250;        // scan gate; wanted reacts within a quarter second
 constexpr float kRadius = 25.0f;              // peds farther away are not part of the fight
 constexpr float kForget = 40.0f;              // attacker this far away: fight over
@@ -136,6 +145,11 @@ int g_savedCap = 5;
 std::uint32_t g_lastDefenceMs = 0, g_defStartMs = 0, g_copStartMs = 0, g_copLastMs = 0;
 int g_wantedAtStart = 0;
 bool g_foreignCap = false;  // cap was 0 before we touched it (trainer "never wanted"): stay out
+bool g_useCap = true;       // ini deckel (1 = cap 0 while defending, 0 = clear only)
+bool g_hasWit = false, g_hasRec = false, g_noCapOn = false;
+std::uint32_t g_noCapLogMs = 0;
+int g_noCapClears = 0;
+constexpr std::int32_t kLawFaction = 0x11CA4541;  // "LAW"
 
 bool HimFirst(const Track& t) { return t.hisFirstMs != 0 && (t.myFirstMs == 0 || t.hisFirstMs < t.myFirstMs); }
 
@@ -159,6 +173,7 @@ void Reset(const char* why) {
     g_lastWanted = 0;
     g_lastDefenceMs = g_defStartMs = g_copStartMs = g_copLastMs = 0;
     g_wantedAtStart = 0;
+    g_noCapOn = false;
 }
 
 void Scan(const Ref& me, std::uint32_t now) {
@@ -277,7 +292,18 @@ void Scan(const Ref& me, std::uint32_t now) {
     if (!episode) g_defStartMs = 0;
     const bool policeFirst = g_copStartMs && g_defStartMs && g_copStartMs <= g_defStartMs;
     const bool protect = episode && !policeFirst && g_wantedAtStart == 0 && !g_foreignCap;
-    if (protect && !g_capLowered) {
+    if (protect && !g_useCap && !g_noCapOn) {
+        g_noCapOn = true;
+        g_noCapClears = 0;
+        Log("schutz an (ohne deckel, sterne werden geloescht; cap bleibt %d) ped=%08llX grund=%s waffe=%s", N::GET_MAX_WANTED_LEVEL(),
+            static_cast<unsigned long long>(why ? why->ped.lo : 0), why ? why->reason : "nachlauf",
+            why && why->armed ? "waffe" : "faust");
+    }
+    if (!protect && g_noCapOn) {
+        g_noCapOn = false;
+        Log("schutz aus (ohne deckel) loeschungen=%d (%s)", g_noCapClears, policeFirst ? "polizei zuerst" : "kampf vorbei");
+    }
+    if (protect && g_useCap && !g_capLowered) {
         g_savedCap = N::GET_MAX_WANTED_LEVEL();
         g_capLowered = true;
         N::SET_MAX_WANTED_LEVEL(0);
@@ -291,10 +317,23 @@ void Scan(const Ref& me, std::uint32_t now) {
             policeFirst ? 1 : 0, g_wantedAtStart, protect ? "geloescht" : "bleibt");
     else if (wanted > 0 && g_lastWanted == 0)
         Log("stern 0->%d ohne notwehr (selbst_angefangen=%d) -> bleibt", wanted, iStarted ? 1 : 0);
-    if (protect && wanted > 0) {
+    if (protect && wanted > 0 && g_useCap) {
         N::SET_MAX_WANTED_LEVEL(0);
         N::CLEAR_PLAYER_WANTED_LEVEL(me);
         Log("geloescht readback=wanted=%d", N::GET_PLAYER_WANTED_LEVEL(me));
+    }
+    if (protect && !g_useCap) {
+        const bool wit = g_hasWit && N::ARE_WITNESSES_ACTIVE(me);
+        if (wanted > 0 || wit) {
+            if (g_hasRec) shvi::nativedb::_UNNAMED::_CLEAR_PED_LAW_RECORDS_FOR_FACTION(me, kLawFaction, false, true);
+            if (wanted > 0) N::CLEAR_PLAYER_WANTED_LEVEL(me);
+            ++g_noCapClears;
+            if (wanted > 0 || now - g_noCapLogMs > 2000) {
+                g_noCapLogMs = now;
+                Log("geloescht ohne deckel stern=%d zeugen=%d akten_geloescht=%d readback=wanted=%d zeugen=%d", wanted, wit ? 1 : 0,
+                    g_hasRec ? 1 : 0, N::GET_PLAYER_WANTED_LEVEL(me), g_hasWit && N::ARE_WITNESSES_ACTIVE(me) ? 1 : 0);
+            }
+        }
     }
     if (g_capLowered && !protect) RestoreCap(policeFirst ? "polizei zuerst" : "kampf vorbei");
     g_lastWanted = N::GET_PLAYER_WANTED_LEVEL(me);
@@ -304,13 +343,18 @@ bool ReadEnabled(const std::string& path) {
     std::ifstream f(path);
     if (!f) {
         std::ofstream o(path);
-        o << "# Notwehr: enabled=1 an, enabled=0 aus (wird beim Spielstart gelesen)\nenabled=1\n";
+        o << "# Notwehr: enabled=1 an, enabled=0 aus (wird beim Spielstart gelesen)\nenabled=1\n"
+             "# deckel=1: Sterne-Obergrenze 0 waehrend der Notwehr (wie v1.0). deckel=0: ohne Obergrenze, Sterne werden\n"
+             "# geloescht - noetig, damit der Mod Polizei-hilft dem Angreifer Sterne geben kann.\ndeckel=1\n";
         return true;
     }
+    bool enabled = true;
     std::string line;
-    while (std::getline(f, line))
-        if (line.rfind("enabled=", 0) == 0) return line.substr(8, 1) != "0";
-    return true;
+    while (std::getline(f, line)) {
+        if (line.rfind("enabled=", 0) == 0) enabled = line.substr(8, 1) != "0";
+        else if (line.rfind("deckel=", 0) == 0) g_useCap = line.substr(7, 1) != "0";
+    }
+    return enabled;
 }
 
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_PLAYER_WANTED_LEVEL", "CLEAR_PLAYER_WANTED_LEVEL", "SET_MAX_WANTED_LEVEL",
@@ -339,7 +383,10 @@ void ScriptMain(void*) {
         shvi::wait(2000);
     }
     Log("geladen v%s", kVersion);
-    Log("gestartet (radius %.0f m, nachlauf %u s)", kRadius, kAfterMs / 1000);
+    g_hasWit = shvi::native_exists("ARE_WITNESSES_ACTIVE");
+    g_hasRec = shvi::native_exists("_CLEAR_PED_LAW_RECORDS_FOR_FACTION");
+    Log("gestartet (radius %.0f m, nachlauf %u s, deckel=%d, zeugen_abfrage=%d, akten_loeschen=%d)", kRadius, kAfterMs / 1000,
+        g_useCap ? 1 : 0, g_hasWit ? 1 : 0, g_hasRec ? 1 : 0);
 
     std::uint32_t lastScan = 0;
     bool hadPed = false;
