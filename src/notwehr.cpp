@@ -16,13 +16,14 @@
 // call in game:
 //   GET_PLAYER_WANTED_LEVEL / CLEAR_PLAYER_WANTED_LEVEL / SET_MAX_WANTED_LEVEL (cap 0 = "never wanted")
 //                                                          - Ultimate Trainer player.neverwanted (in game, 2026-12)
-//   cap 0 + clear ends a chase, clear alone may only drop one star - Kerosene docs/KNOWN-LIMITS.md:95-96
+//   cap 0 + clear ends a chase, clear alone may only drop one star - [Beleg offen: in Kerosene KNOWN-LIMITS.md
+//                                                          (lokale Kopie 08.12., 60 Zeilen) nicht gefunden; WISSEN 10.12.]
 //   GET_MAX_WANTED_LEVEL saved and restored                 - VCPDFR src/game.cpp:623-640
 //   IS_PED_IN_COMBAT(ped, target), flickers -> hold 4 s     - Kerosene src/visuals.cpp:338-357, selftest.cpp:96
 //   HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(victim, attacker, TRUE, FALSE) - Kerosene src/engine_vicehook.cpp:125
 //   IS_PED_RAGDOLL                                          - Kerosene src/engine_vicehook.cpp:134
 //   GET_CURRENT_PED_WEAPON(ped, Hash* in a 16-byte buffer, 0, FALSE) - Kerosene src/weapons.cpp:122-126
-//   unarmed = 0x5595784F                                    - Kerosene src/weapons.cpp:64
+//   unarmed = 0x5595784F                                    - Kerosene src/weapons.cpp:61
 //   melee = enVI category 0                                 - weapon_list.inc header
 //   police = relationship group 0xA49E591C (COP)            - Kerosene research/bodyguards/POLICE.md
 //   plugin entry / script fiber                             - ScriptHook VI samples/trainer/trainer_main.cpp:368-374
@@ -60,7 +61,7 @@ constexpr std::uint32_t kAfterMs = 60000;     // witness calls the police later:
 constexpr float kShoveDist = 2.5f;            // ragdoll with this ped this close = shove
 constexpr std::size_t kMaxTracked = 32;
 constexpr std::uint32_t kCopGroup = 0xA49E591Cu;  // Kerosene research/bodyguards/POLICE.md
-constexpr std::uint32_t kUnarmed = 0x5595784Fu;   // Kerosene src/weapons.cpp:64
+constexpr std::uint32_t kUnarmed = 0x5595784Fu;   // Kerosene src/weapons.cpp:61
 
 struct WeaponRow {
     std::uint32_t hash;
