@@ -1,0 +1,13 @@
+# Changelog
+
+Format nach Keep a Changelog 1.1.0, Versionen nach SemVer 2.0.0.
+
+## [Unreleased]
+### Geändert
+- Erste Log-Zeile „notwehr: geladen vX.Y.Z“ (Regel aus REGELN.md, noch nicht gebaut).
+
+## [1.0.0] - 2026-12-10
+### Hinzugefügt
+- Notwehr ohne Stern: Wer zuerst handgreiflich wird, ist schuld. Hat der Angreifer nur Fäuste oder ein Auto, sind nur Fäuste und Nahkampfwaffen erlaubt. Hat er eine Waffe, ist alles erlaubt. Polizei, die vorher schon gekämpft hat, oder ein bestehender Fahndungsstatus heißt: keine Änderung.
+- Die Obergrenze für Sterne geht schon ab Beginn der Notwehr auf 0. So bringen auch Zeugenanruf und eintreffende Polizei keinen Stern. Nachlauf: 60 s.
+- Eigenständiges Plugin mit Ausschalter in notwehr.ini (enabled=0). Ist die Obergrenze schon durch einen anderen Mod auf 0 gesetzt, hält sich der Mod heraus.
