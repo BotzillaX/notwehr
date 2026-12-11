@@ -61,7 +61,7 @@ namespace N = shvi::nativedb::all;
 using Ref = shvi_entity_ref;
 
 // ---------------------------------------------------------------- tuning ([eigene Loesung], tuned from the log)
-constexpr const char* kVersion = "1.1.0";
+constexpr const char* kVersion = "1.1.1";
 constexpr std::uint32_t kScanMs = 250;        // scan gate; wanted reacts within a quarter second
 constexpr float kRadius = 25.0f;              // peds farther away are not part of the fight
 constexpr float kForget = 40.0f;              // attacker this far away: fight over
@@ -176,14 +176,39 @@ void Reset(const char* why) {
     g_noCapOn = false;
 }
 
+// v1.1.1 (11.12.2026): GET_MELEE_TARGET_FOR_PED is no longer asked for a ped that sits in a vehicle.
+//   Evidence: shvi.log 11.12. 12:16 "invoker: native 0x56490000AFEC26A4 faulted ... +0x4BEB0AA, data address 0x3C0"
+//   10 700 times in one minute while driving over a bridge (0.2 fps); the title reads [rax+0x3C0] at 0x144BEB0AA
+//   without a null check after 0x144DA10F0. With notwehr off: 0 faults, smooth (Kevin 11.12. 12:22).
+//   [Vermutung] until the counters below show it: the peds that fault are the ones in vehicles. A ped in a vehicle
+//   cannot punch, so nothing is lost. Building block: IS_PED_IN_ANY_VEHICLE, already used below for "rammed".
+//   Proof line every 30 s: "nahkampf-abfrage gefragt=<n> im_auto_uebersprungen=<n>"; shvi.log must show 0 "faulted".
+unsigned g_meleeAsked = 0, g_meleeSkipped = 0;
+std::uint32_t g_meleeLogMs = 0;
+
+Ref MeleeTargetOf(const Ref& ped) {
+    if (N::IS_PED_IN_ANY_VEHICLE(ped, false, false, false)) {
+        ++g_meleeSkipped;
+        return Ref{};
+    }
+    ++g_meleeAsked;
+    return N::GET_MELEE_TARGET_FOR_PED(ped);
+}
+
 void Scan(const Ref& me, std::uint32_t now) {
+    if (now - g_meleeLogMs > 30000) {
+        if (g_meleeAsked || g_meleeSkipped)
+            Log("nahkampf-abfrage gefragt=%u im_auto_uebersprungen=%u (letzte 30 s)", g_meleeAsked, g_meleeSkipped);
+        g_meleeAsked = g_meleeSkipped = 0;
+        g_meleeLogMs = now;
+    }
     // 1) nearby peds -> update tracks
     std::vector<Ref> buf(512);
     int n = shvi::world_get_all(SHVI_ENTITY_PED, buf.data(), static_cast<int>(buf.size()));
     if (n < 0) n = 0;
     if (n > static_cast<int>(buf.size())) n = static_cast<int>(buf.size());
     bool copFighting = false;
-    const Ref myMeleeTarget = N::GET_MELEE_TARGET_FOR_PED(me);
+    const Ref myMeleeTarget = MeleeTargetOf(me);
     const bool meRagdoll = N::IS_PED_RAGDOLL(me);
     const Arm myArm = ClassOf(CurrentWeapon(me));
     const bool meShooting = N::IS_PED_SHOOTING(me);
@@ -202,7 +227,7 @@ void Scan(const Ref& me, std::uint32_t now) {
         Track* t = Find(p);
         const bool meHit = N::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, p, true, false);
         const bool himHit = N::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, true, false);
-        const bool hisMelee = Same(N::GET_MELEE_TARGET_FOR_PED(p), me);
+        const bool hisMelee = Same(MeleeTargetOf(p), me);
         if (!t) {
             if (!hisCombat && !hisMelee && !meHit && !himHit && !(meRagdoll && d < kShoveDist)) continue;
             if (g_tracks.size() >= kMaxTracked) g_tracks.erase(g_tracks.begin());
