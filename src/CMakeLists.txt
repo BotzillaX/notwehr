@@ -4,7 +4,7 @@
 #   cmake --build build
 # Output: build/shvi/plugins/notwehr.asi -> copy to <game>\shvi\plugins\
 cmake_minimum_required(VERSION 3.24)
-project(notwehr VERSION 1.1.1 LANGUAGES C CXX)
+project(notwehr VERSION 1.1.2 LANGUAGES C CXX)
 
 set(SHVI_SDK_ROOT "D:/VIctory-build/shvi-core-bfb9a3e/src" CACHE PATH "ScriptHook VI source tree (tested: commit bfb9a3e)")
 include(${SHVI_SDK_ROOT}/sdk/cmake/ShviMod.cmake)

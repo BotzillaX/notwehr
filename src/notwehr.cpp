@@ -40,6 +40,30 @@
 //   natives.json) + CLEAR_PLAYER_WANTED_LEVEL when a star shows or witnesses are active (ARE_WITNESSES_ACTIVE,
 //   SDK natives_full.hpp:10355). [Vermutung] until tested: that this is as tight as the cap. deckel=1 = as before.
 //
+// v1.1.2 (11.12.2026): GET_MELEE_TARGET_FOR_PED is asked only for a ped that the game itself reports as fighting hand
+//   to hand. Why (game exe build 1794606036, ImageBase 0x140000000, read with pefile + capstone):
+//   * handler 0x144BCB5B0 -> 0x144BEB080: `mov ecx,[ped+0x9C]; call 0x144DA10F0; mov r14,[rax+0x3C0]` (0x144BEB0AA)
+//     with no null check. 0x144DA10F0 is the lookup of ped component no. 0x46 (the ped's task list: task ids at
+//     +0x352, count +0x3B8, id bit mask +0x3C0, task manager +0x650). It returns 0 when (id & 0x3E0000) != 0x60000 or
+//     the table slot is 0xFFFF -> read of address 0x3C0 = the fault in shvi.log ("native 0x56490000AFEC26A4 faulted ...
+//     +0x4BEB0AA, data address 0x3C0", 104 237 times in the logs up to 11.12.). Such peds are real: better-gore's
+//     lab logged peds within 40 m with id 0046xxxx / 0086xxxx "ohne komponente" (same lookup, shvi-20261210-215029.log).
+//   * the function only ever returns a target when task 0x8B (0x144BEB0EE) or task 0x89 (0x144BEB188) runs.
+//   * IS_PED_IN_MELEE_COMBAT (0x144BD0AF0 -> 0x142144CD0) does the same lookup WITH a null check (`test rax,rax; je`
+//     at 0x142144CE4) and is true only when task 0x89 exists and has a target.
+//     IS_PED_PERFORMING_MELEE_ACTION (0x144BD1300 -> 0x144BE73C0) likewise (null check at 0x144BE73E0); with p1 = -1,
+//     p2 = 0 it is true when task 0x8B exists and has an action (0x144BE73FE-0x144BE7426).
+//   So: either of them true -> the component exists -> GET_MELEE_TARGET_FOR_PED cannot fault there. Both false -> not
+//   asked. The same guard before the same native, in another GTA VI mod: ShadesMenu (nass01900, 35654a6, no licence:
+//   evidence only, no code taken) src/features/shades_features.cpp:4549 (NPC: IS_PED_IN_MELEE_COMBAT(p) &&
+//   GET_MELEE_TARGET_FOR_PED(p) == player) and :3340-3347 (player: IS_PED_IN_MELEE_COMBAT ||
+//   IS_PED_PERFORMING_MELEE_ACTION(player, -1, 0)). Game script use: health_billionaire_house_attack_ambusher
+//   (chiev-vi nativedb script_hashes.tsv:2860).
+//   [Vermutung] nothing is lost: a ped with task 0x8B but without an action entry ([task+0x128] == 0) and without
+//   task 0x89 is no longer asked. Proof line every 30 s: "nahkampf-abfrage gefragt=<n> uebersprungen=<n>"; shvi.log
+//   must show 0 lines "native 0x56490000AFEC26A4 faulted".
+//   The v1.1.1 guard (skip peds in vehicles) is gone: it had no effect (log 11.12. 12:28-12:33: 8 286 faults with it).
+//
 // Off switch: delete/rename notwehr.asi, or put "enabled=0" into <game>\shvi\notwehr.ini.
 // If something else already holds the cap at 0 (a trainer's "never wanted"), the mod stays out.
 #include <shvi/natives_full.hpp>
@@ -61,7 +85,7 @@ namespace N = shvi::nativedb::all;
 using Ref = shvi_entity_ref;
 
 // ---------------------------------------------------------------- tuning ([eigene Loesung], tuned from the log)
-constexpr const char* kVersion = "1.1.1";
+constexpr const char* kVersion = "1.1.2";
 constexpr std::uint32_t kScanMs = 250;        // scan gate; wanted reacts within a quarter second
 constexpr float kRadius = 25.0f;              // peds farther away are not part of the fight
 constexpr float kForget = 40.0f;              // attacker this far away: fight over
@@ -176,18 +200,12 @@ void Reset(const char* why) {
     g_noCapOn = false;
 }
 
-// v1.1.1 (11.12.2026): GET_MELEE_TARGET_FOR_PED is no longer asked for a ped that sits in a vehicle.
-//   Evidence: shvi.log 11.12. 12:16 "invoker: native 0x56490000AFEC26A4 faulted ... +0x4BEB0AA, data address 0x3C0"
-//   10 700 times in one minute while driving over a bridge (0.2 fps); the title reads [rax+0x3C0] at 0x144BEB0AA
-//   without a null check after 0x144DA10F0. With notwehr off: 0 faults, smooth (Kevin 11.12. 12:22).
-//   [Vermutung] until the counters below show it: the peds that fault are the ones in vehicles. A ped in a vehicle
-//   cannot punch, so nothing is lost. Building block: IS_PED_IN_ANY_VEHICLE, already used below for "rammed".
-//   Proof line every 30 s: "nahkampf-abfrage gefragt=<n> im_auto_uebersprungen=<n>"; shvi.log must show 0 "faulted".
+// v1.1.2: guard before GET_MELEE_TARGET_FOR_PED (reason, addresses and sources: file header).
 unsigned g_meleeAsked = 0, g_meleeSkipped = 0;
 std::uint32_t g_meleeLogMs = 0;
 
 Ref MeleeTargetOf(const Ref& ped) {
-    if (N::IS_PED_IN_ANY_VEHICLE(ped, false, false, false)) {
+    if (!N::IS_PED_IN_MELEE_COMBAT(ped) && !N::IS_PED_PERFORMING_MELEE_ACTION(ped, -1, 0)) {
         ++g_meleeSkipped;
         return Ref{};
     }
@@ -198,7 +216,7 @@ Ref MeleeTargetOf(const Ref& ped) {
 void Scan(const Ref& me, std::uint32_t now) {
     if (now - g_meleeLogMs > 30000) {
         if (g_meleeAsked || g_meleeSkipped)
-            Log("nahkampf-abfrage gefragt=%u im_auto_uebersprungen=%u (letzte 30 s)", g_meleeAsked, g_meleeSkipped);
+            Log("nahkampf-abfrage gefragt=%u uebersprungen=%u (letzte 30 s)", g_meleeAsked, g_meleeSkipped);
         g_meleeAsked = g_meleeSkipped = 0;
         g_meleeLogMs = now;
     }
@@ -384,7 +402,8 @@ bool ReadEnabled(const std::string& path) {
 
 const char* const kNeeds[] = {"PLAYER_PED_ID", "GET_PLAYER_WANTED_LEVEL", "CLEAR_PLAYER_WANTED_LEVEL", "SET_MAX_WANTED_LEVEL",
                               "GET_MAX_WANTED_LEVEL", "IS_PED_IN_COMBAT", "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",
-                              "GET_MELEE_TARGET_FOR_PED", "IS_PED_RAGDOLL", "GET_CURRENT_PED_WEAPON", "IS_PED_SHOOTING",
+                              "GET_MELEE_TARGET_FOR_PED", "IS_PED_IN_MELEE_COMBAT",
+                              "IS_PED_PERFORMING_MELEE_ACTION", "IS_PED_RAGDOLL", "GET_CURRENT_PED_WEAPON", "IS_PED_SHOOTING",
                               "GET_PED_RELATIONSHIP_GROUP_HASH", "IS_ENTITY_DEAD", "DOES_ENTITY_EXIST",
                               "IS_PED_IN_ANY_VEHICLE", "GET_ENTITY_COORDS"};
 
